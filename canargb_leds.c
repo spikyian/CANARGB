@@ -163,6 +163,20 @@ void initARGB(void) {
         SPI1CON0bits.EN=1;
     }
     
+    /* Bit alignment.
+     * With CKE=1 and CKP=0 the SPI changes SDO on the FALLING edge of SCK and
+     * the first bit (MSB) is already present on SDO before the first RISING edge.
+     * Triggering the pulse timers from the falling edge made each pulse take
+     * the NEXT data bit: every byte was shifted left by one bit, with its LSB
+     * taken from the MSB of the following byte (e.g. green bit 7 of LED n+1
+     * appeared as blue bit 0 of LED n).
+     * Now the timers are triggered from the RISING edge of SCK, and CLC3 is
+     * used as a D flip-flop clocked by that same rising edge to capture SDO.
+     * The DSM is driven from the CLC3 latch, not directly from SDO, so the
+     * pulse selection is stable for the whole bit period (SDO itself changes
+     * at the falling edge, half way through a pulse).
+     */
+    
     // Set up CLC1 as a nop gate with input from SPI CK
     {
         CLCSELECT = 0;      // CLC1
@@ -220,6 +234,24 @@ void initARGB(void) {
         CLCnGLS3 = 0x00;    // Logic 0 requires polarity invert to make 1 to go into AND
     }
     
+    // Set up CLC3 as a 1-input D flip-flop (with S and R unused) to latch the
+    // SPI data bit on the rising edge of SCK. In this mode (datasheet Figure 22-3)
+    // gate 1 is the clock, gate 2 is D, gate 3 is R and gate 4 is S.
+    {
+        CLCSELECT = 2;      // CLC3
+        CLCnCON = 0x04;     // DISABLED for now, Cell is 1-input D flip-flop with S and R
+        CLCnPOL = 0x00;     // No inversion of gates or output
+        CLCnSEL0 = 0x41;    // d1 = SPI1 SCK
+        CLCnSEL1 = 0x40;    // d2 = SPI1 SDO
+        CLCnSEL2 = 0x40;    // d3 unused
+        CLCnSEL3 = 0x40;    // d4 unused
+        CLCnGLS0 = 0x02;    // Gate 1 (clock) = d1 true = SCK
+        CLCnGLS1 = 0x08;    // Gate 2 (D) = d2 true = SDO
+        CLCnGLS2 = 0x00;    // Gate 3 (R) = no inputs, GyPOL=0 => logic 0
+        CLCnGLS3 = 0x00;    // Gate 4 (S) = no inputs, GyPOL=0 => logic 0
+        CLCnCON = 0x84;     // ENABLED, No interrupts, 1-input D flip-flop with S and R
+    }
+    
     // Set up CLC4 as a nop gate for connection between TMR4 and DSM L input
     // TMR is low whilst counting, we need it high whilst counting so invert the output
     {
@@ -236,13 +268,15 @@ void initARGB(void) {
         CLCnGLS3 = 0x00;    // Logic 0 requires polarity invert to make 1 to go into AND
     }
     
-    // Set up DSM to select correct pulse length based upon SPI SO output
+    // Set up DSM to select correct pulse length based upon the latched SPI data bit
+    // Carrier selections from the datasheet MDxCARH/MDxCARL tables: 0x10=CLC2_OUT, 0x12=CLC4_OUT
+
     {
         MD1CON0 = 0;        // normal polarity
-        MD1CON1 = 0x00;     // no synchronisation, Modulator signal inverted inversion
-        MD1CARH = 0x10;     // CLC4
-        MD1CARL = 0x12;     // CLC2
-        MD1SRC = 0x1F;      // SPI1_SDO
+        MD1CON1 = 0x00;     // no synchronisation, no carrier inversion
+        MD1CARH = 0x10;     // CLC2_OUT (TMR2, long pulse) is sent for a 1 bit
+        MD1CARL = 0x12;     // CLC4_OUT (TMR4, short pulse) is sent for a 0 bit
+        MD1SRC = 0x14;      // CLC3_OUT (the SDO latch)
     }
 
     // Set up DMA1 to transfer 3 x 256 bytes to SPI1TXB
