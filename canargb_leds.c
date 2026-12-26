@@ -186,7 +186,7 @@ void initARGB(void) {
         CLCnSEL1 = 0x41;    // select SPI1 SCK
         CLCnSEL2 = 0x41;    // select SPI1 SCK
         CLCnSEL3 = 0x41;    // select SPI1 SCK
-        CLCnGLS0 = 1;       // Use Gate 1 inverted
+        CLCnGLS0 = 2;       // Use Gate 1 non-inverted
         CLCnGLS1 = 0;       // Logic 0 requires polarity invert to make 1 to go into AND
         CLCnGLS2 = 0;       // Logic 0 requires polarity invert to make 1 to go into AND
         CLCnGLS3 = 0;       // Logic 0 requires polarity invert to make 1 to go into AND
